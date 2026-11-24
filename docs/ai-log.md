@@ -1,0 +1,40 @@
+# AI log
+
+How I used AI on this project, what I verified myself, and what I fixed.
+
+**Tool:** Claude (Anthropic), used as a tutor and pair programmer.
+**My rule:** if AI writes it, I read it, run it, and can explain it before moving on. Secrets (`.env`, keys, passwords) are never pasted into AI tools or screenshots.
+
+---
+
+## Nov 24: Step 1, environment + Postgres in Docker Compose
+
+### What I asked for
+- An explanation of the project's goal (PKI vs CLM, what the lab will do) before writing any code.
+- Step-by-step setup: WSL2 + Ubuntu, VS Code connected to WSL, git repo, `.gitignore`, `.env` / `.env.example`, and a Compose file for Postgres.
+
+### What AI produced
+- `.gitignore` (secrets, Python, Node, editor files)
+- `.env.example` template and a command to generate `.env` with a random password (`openssl rand -hex 16`)
+- `docker-compose.yml` for `postgres:17`: localhost-only port, named volume, healthcheck, restart policy
+- Explanations of each line and of how the pieces fit the full lab
+
+### What I checked myself
+- **Docker works from WSL:** `docker --version`, `docker compose version`, `docker run --rm hello-world`
+- **`.gitignore` works:** created a fake `test.key`; `git status` didn't list it; deleted it
+- **`.env` is protected:** `git status` showed `.env.example` but not `.env`
+- **Compose file is valid:** `docker compose config --quiet` returned no errors (I used `--quiet` so the resolved password wasn't printed)
+- **Database is healthy and locked down:** `docker compose ps` showed `(healthy)` and `127.0.0.1:5432->5432/tcp`, not `0.0.0.0`
+- **Logs:** confirmed `CREATE DATABASE` and "ready to accept connections" (it appears twice because of the first-run init restart)
+- **SQL by hand:** created a throwaway `smoke_test` table and predicted, then confirmed, `COUNT(*)` = 3, `COUNT(note)` = 2, `COUNT(DISTINCT note)` = 1; `COUNT(*)` with no matching rows = 0
+- **Persistence:** data survived `docker compose down` + `up -d`, which confirms the volume works; then dropped the test table
+
+### Problems I hit and how I fixed them
+- **VS Code opened in Git Bash (`MINGW64`), not Ubuntu.** The terminal prompt and the missing "WSL: Ubuntu" label showed VS Code was running as a Windows app reaching into the Linux folder. Fixed by installing the WSL extension and reopening with `code .` from Ubuntu. Confirmed with the green Ubuntu prompt and `git config --global user.name`.
+- **psql multi-line input:** I ended a line with `\`, thinking it meant "continue." In psql, `\` starts a meta-command. Learned that Enter just continues a statement until `;`, and that `\r` clears the query buffer.
+- **SQL typo:** `DISTINICT` instead of `DISTINCT` caused "syntax error at or near 'note'." Learned to check the word at the caret and the word just before it.
+
+### Decisions I made
+- Git commits use my GitHub **noreply email**, so my personal email isn't public when the repo goes public.
+- The repo stays **private** until a secrets scan of the files and git history.
+- Project lives in the Linux filesystem (`~/cert-lifecycle-lab`), not on `C:`, for speed and correct file permissions.
