@@ -53,3 +53,15 @@ How I used AI on this project, what I verified myself, and what I fixed.
 
 ### Problems I hit and how I fixed them
 - **`logs ca` printed nothing and `exec` said "service ca is not running."** `docker compose ps` only listed `db`: I had edited the Compose file but hadn't run `docker compose up -d`. Lesson: editing the file changes the recipe; `up` creates the container.
+
+## Nov 26: Step 2.3–2.8, first leaf cert + nginx HTTPS
+
+### What I checked myself
+- Root fingerprint from the CA matched my local copy (the check against a swapped root)
+- Leaf: subject `web.lab.local`, issuer = Intermediate CA, 24h + 1 min (1-min backdate for clock skew); bundle contains 2 certs; key mode 600
+- `nginx -t` passed; `curl` with my root → "verify ok"; TLS 1.3, X25519, AES-256-GCM, EC key
+- Two intentional failures (untrusted root, wrong hostname) produced the expected errors
+- `openssl s_client` showed nginx sending leaf + intermediate, root not sent, verify code 0
+
+### Notes
+- "unable to get local issuer certificate" has two causes: untrusted root, or a server not sending its intermediate. `s_client` tells them apart.

@@ -4,6 +4,7 @@
 *.pem
 ca/secrets/
 backup/
+pki/
 
 # Python
 __pycache__/
