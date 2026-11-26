@@ -38,3 +38,18 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - Git commits use my GitHub **noreply email**, so my personal email isn't public when the repo goes public.
 - The repo stays **private** until a secrets scan of the files and git history.
 - Project lives in the Linux filesystem (`~/cert-lifecycle-lab`), not on `C:`, for speed and correct file permissions.
+
+
+## Nov 26: Step 2.1–2.2, private CA (step-ca)
+
+### What AI produced
+- The `ca` service in Compose (step-ca with root + intermediate, ACME provisioner, localhost-only port, named volume, healthcheck) and a command to append the CA password to `.env`.
+
+### What I checked myself
+- `.env` has 4 variable names (checked with `grep -o`, so no values were printed); `.env.example` updated
+- `docker compose config --quiet` passed; both `db` and `ca` healthy
+- Inspected the root (self-signed: subject = issuer) and the intermediate (issuer = root)
+- Pinned the image to the exact version the container reported (0.30.2); the CA was not regenerated after the container was recreated, because its files live in the volume
+
+### Problems I hit and how I fixed them
+- **`logs ca` printed nothing and `exec` said "service ca is not running."** `docker compose ps` only listed `db`: I had edited the Compose file but hadn't run `docker compose up -d`. Lesson: editing the file changes the recipe; `up` creates the container.
