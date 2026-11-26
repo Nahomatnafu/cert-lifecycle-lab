@@ -65,3 +65,19 @@ How I used AI on this project, what I verified myself, and what I fixed.
 
 ### Notes
 - "unable to get local issuer certificate" has two causes: untrusted root, or a server not sending its intermediate. `s_client` tells them apart.
+
+## Nov 26: Step 3, inventory schema, synthetic data, scanner
+
+### What AI produced
+- `db/schema.sql` (6 linked tables), `scripts/seed_data.py` (synthetic data), `backend/app/db.py` + `scanner.py`, `backend/Dockerfile`, and the `scanner` Compose service.
+
+### What I checked myself
+- Foreign key, CHECK and UNIQUE constraints rejected bad rows on purpose; a JOIN followed endpoint → service
+- Seed counts: 145 services, 184 endpoints, 922 certs = 922 issuances, 183 observations (one per fake endpoint), 931 events = 922 + 9 `renew_failed` (= 9 services with expired certs)
+- A second seed run refused to duplicate data
+- Scanner found `web.lab.local` (cert #923, verify ok); its stored fingerprint matched OpenSSL's for `pki/web.crt`
+- A repeat scan took observations from 184 to 185 while certificates stayed at 923 (cert stored once, each scan logged)
+
+### Decisions I questioned
+- Why the scanner reads certs without verifying: an inventory must record broken certs too; it observes only and sends no data. A separate verified connection records whether the cert passes.
+- Why port 443 for `web.lab.local` in the database, not 8443: 8443 is only the laptop's door; inside Docker's network nginx listens on 443, like any company service.

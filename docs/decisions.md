@@ -19,3 +19,12 @@ Why each choice was made. Updated as the lab grows.
 - **nginx serves the leaf + intermediate bundle:** clients can build the chain to the root without a missing-intermediate error.
 - **TLS 1.2/1.3 only:** older versions disabled.
 - **24-hour leaf lifetime (step-ca default) kept on purpose:** it makes manual renewal impractical, which is the case for ACME automation in Step 5.
+
+## Step 3: Inventory + scanner
+- **Six linked tables with foreign keys:** each fact stored once; Postgres refuses orphan rows and invalid values (CHECK constraints).
+- **Synthetic data clearly labeled:** `is_synthetic = TRUE` and `.example.internal` hostnames; seeded in one transaction with a fixed random seed (repeatable).
+- **Scanner runs inside the Docker network** as an on-demand job (`profiles: tools`), reaching services by name on their real ports.
+- **Allowlist:** the scanner only connects to approved hosts.
+- **Read, then verify:** it records every certificate it finds (even expired or misconfigured ones) but never trusts it; a separate fully verified connection records whether the cert passes.
+- **Certificates stored once by fingerprint; each scan is a new observation:** shows exactly when a server's cert changed.
+- **Parameterized queries only:** no SQL built from strings (prevents SQL injection).

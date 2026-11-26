@@ -49,7 +49,25 @@ services:
         aliases:
           - web.lab.local
     restart: unless-stopped
-
+  # NEW: one-off job that scans allowlisted endpoints and records what they serve
+  scanner:
+    build: ./backend
+    profiles: ["tools"]
+    environment:
+      DB_HOST: db
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      ROOT_CA: /certs/root_ca.crt
+    volumes:
+      - ./backend/app:/app/app:ro
+      - ./pki/root_ca.crt:/certs/root_ca.crt:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      web:
+        condition: service_started
+    command: ["python", "-m", "app.scanner"]
 volumes:
   pgdata:
   stepca:
