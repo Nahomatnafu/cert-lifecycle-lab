@@ -44,6 +44,7 @@ services:
       - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./pki/web.crt:/etc/nginx/certs/web.crt:ro
       - ./pki/web.key:/etc/nginx/certs/web.key:ro
+      - ./acme-webroot:/var/www/acme:ro     # Step 5: ACME http-01 tokens (read-only for nginx)
     networks:
       default:
         aliases:
@@ -99,6 +100,30 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+
+  # Step 5: ACME client (one-off job). Asks step-ca for a cert for web.lab.local,
+  # proving control of the name with the http-01 challenge through nginx's webroot.
+  # Run via scripts/acme_cert.sh, which then deploys the result.
+  acme:
+    image: smallstep/step-cli:0.30.2     # same version as the CA
+    profiles: ["tools"]
+    volumes:
+      - ./pki/root_ca.crt:/certs/root_ca.crt:ro   # trust ONLY our root when talking to the CA
+      - ./acme-webroot:/webroot                   # writes the challenge token here; nginx serves it
+      - ./pki/acme-out:/out                       # new cert + key land here first (staging)
+    depends_on:
+      ca:
+        condition: service_healthy
+      web:
+        condition: service_started
+    entrypoint: ["step"]
+    # --provisioner acme : use step-ca's ACME provisioner (not the admin JWK one)
+    # --webroot          : http-01 via an existing web server, instead of opening our own port 80
+    # --force            : overwrite last run's files in the staging folder without asking
+    # A new key pair is generated on every run (key rotation on each renewal).
+    command: ["ca", "certificate", "web.lab.local", "/out/web.crt", "/out/web.key",
+              "--provisioner", "acme", "--webroot", "/webroot",
+              "--ca-url", "https://ca:9000", "--root", "/certs/root_ca.crt", "--force"]
 volumes:
   pgdata:
   stepca:

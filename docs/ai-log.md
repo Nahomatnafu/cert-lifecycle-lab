@@ -95,3 +95,21 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - [ ] POST /scan with no key, a wrong key and the real key (read from `.env` inside the command)
 - [ ] Open `/docs` and check that the 422 rules (limit ≤ 100, valid status, days 1–365) appear
 - [ ] Confirm `docker compose ps` shows `127.0.0.1:8000`, not `0.0.0.0`
+
+
+## Nov 27: Step 5, ACME issuance + renewal (http-01)
+
+### How this step was done
+- **Claude Code wrote the Step 5 code** (port-80 block in `web/nginx.conf`, the `acme` Compose service, `scripts/acme_cert.sh`, `backend/app/record_issuance.py`) and the docs (`walkthrough-steps-4-5.md`, decision and test entries) **from my written spec.** I reviewed the diff and approved each checkpoint.
+- The ACME provisioner name (`acme`), the directory URL and the default 24h duration were read from the running CA (`ca.json`, `step ca provisioner list`, `curl --cacert` to `/acme/acme/directory`), not guessed. Only provisioner names and claims were printed, not key material.
+- A dry-run issuance into the staging folder was done before expiry to prove http-01 worked; its output was deleted without being deployed.
+- The Step 2 cert was left in place until it actually expired, so the outage (`certificate has expired`, observation #188) is real, not simulated.
+- Cert #923 was backfilled with an `issuances` row (`manual`) so the endpoint's issue history is complete.
+
+### What I need to verify by hand
+- [ ] `openssl x509 -in pki/web.crt -noout -serial -enddate` matches the latest `issuances` row and the latest observation (no drift)
+- [ ] `stat -c '%a' pki/web.key` → `600`; `git status` shows nothing under `pki/` or `acme-webroot/`
+- [ ] Inode trick: `ls -i pki/web.crt` before and after a renewal shows the same number
+- [ ] Break it on purpose: stop nginx (`docker compose stop web`), run `scripts/acme_cert.sh renew`, and watch it fail at step 1 without touching `pki/web.crt`; then `docker compose start web`
+- [ ] Drift on purpose: renew, but skip the reload (comment it out), and watch the script refuse to log `deployed`
+- [ ] Read `docs/walkthrough-steps-4-5.md` and answer the 8 interview questions without looking
