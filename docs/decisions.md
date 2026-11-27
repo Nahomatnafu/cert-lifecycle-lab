@@ -28,3 +28,17 @@ Why each choice was made. Updated as the lab grows.
 - **Read, then verify:** it records every certificate it finds (even expired or misconfigured ones) but never trusts it; a separate fully verified connection records whether the cert passes.
 - **Certificates stored once by fingerprint; each scan is a new observation:** shows exactly when a server's cert changed.
 - **Parameterized queries only:** no SQL built from strings (prevents SQL injection).
+
+## Step 4: Inventory API (FastAPI)
+- **FastAPI + Pydantic response models** (Pydantic = a library that checks data against declared types). Alternative: Flask. FastAPI validates query parameters and responses from type hints and generates `/docs` for free, so bad input is rejected with 422 before my code runs.
+- **Hand-written SQL in `backend/app/queries.sql`, loaded by name. No ORM** (ORM = a library that generates SQL from Python classes). Alternative: SQLAlchemy. The SQL is short, readable, and can be pasted straight into psql. Every value is a psycopg placeholder; optional filters use `(%(x)s IS NULL OR col = %(x)s)`, so no SQL is ever built from user input.
+- **Status is lifetime-based** (expired / under 10% left = critical / under 33% = warning / ok). Alternative: "days left" thresholds. Those break for 24h certs (a fresh cert would look urgent). 33% matches the ACME habit of renewing at ~2/3 of the lifetime.
+- **One rule, two implementations, one test.** `app/status.py` (Python) and `cert_status()` in `db/schema.sql` (SQL) use the same whole-number math (`remaining*100 < lifetime*10`), and `tests/test_status_sql.py` runs every boundary through both. Alternative: compute status only in Python. That would mean loading every row to filter or count by status. A SQL function (added to `schema.sql`, not a table change) avoids copying the CASE expression into four queries.
+- **`now` is passed in as a parameter**, not taken from `NOW()` inside SQL. One request = one clock, and tests can pin time.
+- **A certificate's team comes from its latest issuance** (cert → issuances → endpoints → services). Certs with no issuance show as `unassigned`.
+- **`limit` above 100 is rejected (422), not silently lowered.** The caller learns the rule instead of getting fewer rows than asked for without noticing.
+- **POST /scan: `X-API-Key` checked with `secrets.compare_digest`, fail closed.** Alternative: `==`, which can leak the key through timing. If `API_KEY` is unset, the endpoint returns 503 for everyone. Wrong or missing keys get one generic 401 message. The key check runs before any DB connection. The scan reuses `scanner.scan_all()`, so the hostname allowlist still applies and no host can be passed in.
+- **Scanner refactor (Step 3 change, behavior identical):** the loop in `main()` moved into `scan_all()`, which returns results, so the CLI and the API share one code path.
+- **One DB connection per request through a FastAPI dependency**, closed in `finally`. Alternative: a connection pool. Not needed at lab scale; easy to add later.
+- **`api` gets explicit environment variables, not `env_file: .env`:** least privilege. The API never sees `STEP_CA_PASSWORD`.
+- **Tests run from the project venv against the real lab DB**, and skip cleanly if it's down. The `/scan` tests set a fake key with `monkeypatch` and never run a real scan, so tests don't write to the inventory.

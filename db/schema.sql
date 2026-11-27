@@ -63,3 +63,18 @@ CREATE TABLE IF NOT EXISTS lifecycle_events (
   occurred_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   details        TEXT
 );
+
+-- Step 4: certificate status (ok / warning / critical / expired).
+-- Mirrors backend/app/status.py EXACTLY (same rule, same whole-number math);
+-- backend/tests/test_status_sql.py proves they agree at every boundary.
+-- `now` is a parameter, not NOW(), so the API and tests control the clock.
+-- IMMUTABLE: same inputs always give the same output.
+CREATE OR REPLACE FUNCTION cert_status(nb TIMESTAMPTZ, na TIMESTAMPTZ, now TIMESTAMPTZ)
+RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN now >= na                          THEN 'expired'
+    WHEN (na - now) * 100 < (na - nb) * 10  THEN 'critical'   -- under 10% of lifetime left
+    WHEN (na - now) * 100 < (na - nb) * 33  THEN 'warning'    -- under 33% left
+    ELSE 'ok'
+  END
+$$;

@@ -94,32 +94,50 @@ def save_certificate(cur, c):
     return cur.fetchone()[0]                # already known
 
 
-def main():
-    with connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT id, hostname, port FROM endpoints WHERE hostname = ANY(%s) ORDER BY id",
-                    (ALLOWED_HOSTS,))
-        for endpoint_id, host, port in cur.fetchall():
-            try:
-                der = fetch_cert(host, port)
-            except OSError as err:          # refused, timeout, DNS failure, TLS failure...
-                cur.execute(
-                    """INSERT INTO observations (endpoint_id, certificate_id, scan_ok, error)
-                       VALUES (%s, NULL, FALSE, %s)""",
-                    (endpoint_id, str(err)),
-                )
-                print(f"{host}:{port}  scan FAILED: {err}")
-                continue
+def scan_all(cur):
+    """Scan every allowlisted endpoint, record observations, return one result per endpoint.
 
-            c = parse(der)
-            cert_id = save_certificate(cur, c)
-            problem = verify(host, port)
+    Shared by the command line (main below) and the API's POST /scan.
+    The host list comes ONLY from ALLOWED_HOSTS, never from the caller.
+    """
+    cur.execute("SELECT id, hostname, port FROM endpoints WHERE hostname = ANY(%s) ORDER BY id",
+                (ALLOWED_HOSTS,))
+    results = []
+    for endpoint_id, host, port in cur.fetchall():
+        try:
+            der = fetch_cert(host, port)
+        except OSError as err:          # refused, timeout, DNS failure, TLS failure...
             cur.execute(
                 """INSERT INTO observations (endpoint_id, certificate_id, scan_ok, error)
-                   VALUES (%s, %s, TRUE, %s)""",
-                (endpoint_id, cert_id, problem),
+                   VALUES (%s, NULL, FALSE, %s)""",
+                (endpoint_id, str(err)),
             )
-            print(f"{host}:{port}  cert #{cert_id}  serial {c['serial_number'][:12]}...  "
-                  f"expires {c['not_after']:%Y-%m-%d %H:%M} UTC  verify: {problem or 'ok'}")
+            results.append({"host": host, "port": port, "ok": False, "cert_id": None,
+                            "serial": None, "not_after": None, "verify": f"scan failed: {err}"})
+            continue
+
+        c = parse(der)
+        cert_id = save_certificate(cur, c)
+        problem = verify(host, port)
+        cur.execute(
+            """INSERT INTO observations (endpoint_id, certificate_id, scan_ok, error)
+               VALUES (%s, %s, TRUE, %s)""",
+            (endpoint_id, cert_id, problem),
+        )
+        results.append({"host": host, "port": port, "ok": problem is None, "cert_id": cert_id,
+                        "serial": c["serial_number"], "not_after": c["not_after"],
+                        "verify": problem or "ok"})
+    return results
+
+
+def main():
+    with connect() as conn, conn.cursor() as cur:
+        for r in scan_all(cur):
+            if r["cert_id"] is None:
+                print(f"{r['host']}:{r['port']}  {r['verify'].replace('scan failed', 'scan FAILED')}")
+            else:
+                print(f"{r['host']}:{r['port']}  cert #{r['cert_id']}  serial {r['serial'][:12]}...  "
+                      f"expires {r['not_after']:%Y-%m-%d %H:%M} UTC  verify: {r['verify']}")
 
 
 if __name__ == "__main__":

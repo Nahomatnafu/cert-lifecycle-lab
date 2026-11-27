@@ -81,3 +81,17 @@ How I used AI on this project, what I verified myself, and what I fixed.
 ### Decisions I questioned
 - Why the scanner reads certs without verifying: an inventory must record broken certs too; it observes only and sends no data. A separate verified connection records whether the cert passes.
 - Why port 443 for `web.lab.local` in the database, not 8443: 8443 is only the laptop's door; inside Docker's network nginx listens on 443, like any company service.
+
+## Nov 27: Step 4, FastAPI inventory API + status logic + tests
+
+### How this step was done
+- **Claude Code wrote the Step 4 code** (`queries.sql`, `queries.py`, `status.py`, `main.py`, the `cert_status()` SQL function, the `scan_all()` refactor, the `api` Compose service and all tests) **from my written spec.** I reviewed the diff and approved each state-changing command and the checkpoint commit.
+- `API_KEY` was generated with `secrets.token_urlsafe(32)` and appended straight into `.env`; its value was never displayed. Its presence was checked with `grep -c`.
+
+### What I need to verify by hand
+- [ ] Read `status.py` and `cert_status()` side by side and confirm they're the same rule
+- [ ] Break one on purpose (e.g. change 33 to 30 in SQL only), run pytest, and watch `test_status_sql.py` fail
+- [ ] `curl` each endpoint and match one row against `psql`
+- [ ] POST /scan with no key, a wrong key and the real key (read from `.env` inside the command)
+- [ ] Open `/docs` and check that the 422 rules (limit ≤ 100, valid status, days 1–365) appear
+- [ ] Confirm `docker compose ps` shows `127.0.0.1:8000`, not `0.0.0.0`
