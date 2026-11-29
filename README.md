@@ -2,7 +2,7 @@
 
 A local lab for learning certificate lifecycle management (CLM): a private CA issues certificates, automation deploys and renews them, and a scanner tracks what's actually being served in PostgreSQL.
 
-**Status:** in progress. Steps 1–6 done: Postgres, private CA (step-ca), nginx over HTTPS, inventory + scanner, FastAPI inventory API with tests, ACME issuance + renewal (http-01), Ansible deploy, drift detection, `renew_failed` handling, one-command rebuild, read-only Next.js dashboard. Walkthroughs: [Steps 4–5](docs/walkthrough-steps-4-5.md).
+**Status:** Steps 1–8 done: Postgres, private CA (step-ca), nginx over HTTPS, inventory + scanner, FastAPI inventory API with tests, ACME issuance + renewal (http-01), Ansible deploy, drift detection, `renew_failed` handling, one-command rebuild, read-only Next.js dashboard, and a standalone SoftHSM2 lab. Walkthroughs: [Steps 4–5](docs/walkthrough-steps-4-5.md), [Steps 6–8](docs/walkthrough-steps-6-8.md). Run logs: `docs/step5-run-log.md` … `docs/step8-run-log.md`.
 
 ## Prerequisites (WSL Ubuntu)
 Docker Desktop with WSL integration, `openssl`, `python3`, Ansible (`sudo apt install -y ansible`), and Node 22 for the dashboard (via nvm: `nvm install 22`; not the Windows `npm`).
@@ -20,5 +20,8 @@ Docker Desktop with WSL integration, `openssl`, `python3`, Ansible (`sudo apt in
 6. Check: `curl --cacert pki/root_ca.crt --resolve web.lab.local:8443:127.0.0.1 https://web.lab.local:8443`
 7. Dashboard (read-only): `cd dashboard && npm install && npm run dev`, then open http://127.0.0.1:3000 (optional: `npx next telemetry disable` turns off Next.js's anonymous usage reporting)
 8. Tests (DB running): `.venv/bin/pip install -r backend/requirements.txt`, then `cd backend && ../.venv/bin/python -m pytest -v`
+
+## HSM lab (separate, Step 8)
+`sudo apt install -y softhsm2 opensc`, then `.venv/bin/pip install -r hsm-lab/requirements.txt`, then `hsm-lab/run.sh`. A key generated inside a SoftHSM2 token signs a file; openssl verifies with the exported public key; the token refuses to export the private key. See `hsm-lab/notes.md`.
 
 All data in this lab is local. Synthetic data will be clearly labeled.

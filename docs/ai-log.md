@@ -143,3 +143,18 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - [ ] `curl -H "Origin: http://evil.example" -D - http://127.0.0.1:8000/analytics/summary`: no `access-control-allow-origin`, data still returned (CORS is browser-only)
 - [ ] Stop the API (`docker compose stop api`) and reload the page: the error message appears; then `docker compose start api`
 - [ ] `git status` never shows `node_modules/` or `.next/`
+
+
+## Nov 29: Step 8, SoftHSM2 lab
+
+### How this step was done
+- **Claude Code built Step 8 from my written spec** (`hsm-lab/run.sh`, `try_export.py`, `.gitignore`, `requirements.txt`, `notes.md`). I installed softhsm2 + opensc myself and chose, when asked, how to prove the export refusal. Commands and output: `docs/step8-run-log.md`.
+- Ignores for `tokens/` and `.pins` were written and tested before any token or PIN existed, then re-checked with the real files before the commit (as I asked).
+- Honest record of what went wrong: `ECDSA-SHA256` isn't supported by SoftHSM 2.6.1; `--private` hid the public key; and the first "export refused" check was a false alarm. pkcs11-tool refuses private-key reads by itself and exits 0, so it never asked the token. Claude stopped after the second tool-level failure and asked me; we switched to python-pkcs11 with an extractable control key.
+
+### What I need to verify by hand
+- [ ] Run `hsm-lab/run.sh` and read step 5's table: why does the control key wrap but key 01 doesn't?
+- [ ] Explain the difference between CKA_SENSITIVE and CKA_EXTRACTABLE without notes
+- [ ] `git status --ignored hsm-lab/`: tokens/ and .pins are ignored
+- [ ] `ls -l hsm-lab/.pins` → mode 600; never `cat` it
+- [ ] Change `try_export.py`'s expectation for key 01 to "ALLOWED" and watch the script exit 1 (then revert)

@@ -1,0 +1,2 @@
+# HSM lab only (not needed by the API): talks to the token through PKCS#11
+python-pkcs11==0.10.1
