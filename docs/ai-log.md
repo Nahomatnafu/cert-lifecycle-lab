@@ -129,3 +129,17 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - [ ] Change the web mount back to single files on a scratch branch, renew, and watch nginx serve the OLD cert (then revert)
 - [ ] Break the webroot (`chmod 700 acme-webroot/.well-known`), renew, check the `renew_failed` event and exit code, restore with `chmod 755`
 - [ ] Read `scripts/init_lab.sh` and explain the bootstrap-cert chicken-and-egg
+
+
+## Nov 28–29: Step 7, read-only Next.js dashboard
+
+### How this step was done
+- **Claude Code built Step 7 from my written spec** (`dashboard/` by hand: `package.json`, `tsconfig.json`, `app/layout.tsx`, `app/page.tsx`, `app/api.ts`, `app/globals.css`; CORS middleware + `backend/tests/test_cors.py`). I installed Node 22 myself via nvm and approved the checkpoint. Commands and output: `docs/step7-run-log.md`.
+- The session was interrupted during the first `npm install`, which left a half-installed `node_modules` (npm reported "invalid"/"extraneous" packages and a corrupted cached tarball). Fixed by deleting `node_modules/` + `package-lock.json` (both regenerated) and reinstalling.
+
+### What I need to verify by hand
+- [ ] Open http://127.0.0.1:3000: four status cards, filters change the table, Next/Previous page through it, drift panel lists the 6 synthetic endpoints
+- [ ] Browser dev tools → Network: only GET requests to 127.0.0.1:8000, no `X-API-Key` anywhere
+- [ ] `curl -H "Origin: http://evil.example" -D - http://127.0.0.1:8000/analytics/summary`: no `access-control-allow-origin`, data still returned (CORS is browser-only)
+- [ ] Stop the API (`docker compose stop api`) and reload the page: the error message appears; then `docker compose start api`
+- [ ] `git status` never shows `node_modules/` or `.next/`

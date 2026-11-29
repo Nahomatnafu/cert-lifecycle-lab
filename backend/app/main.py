@@ -12,6 +12,7 @@ from typing import Iterator, Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
 from pydantic import BaseModel
@@ -25,6 +26,22 @@ app = FastAPI(
     title="Cert Lifecycle Lab API",
     description="Inventory of PUBLIC certificate metadata. No private keys are stored or served.",
     version="0.1.0",
+)
+
+# Step 7: CORS (Cross-Origin Resource Sharing) lets the dashboard's JavaScript,
+# served from http://localhost:3000, read responses from this API on port 8000.
+# Browsers block that by default ("same-origin policy"); these headers relax it
+# for exactly two origins, GET only, no cookies or auth headers.
+# CORS is NOT access control: it only tells BROWSERS what to allow. curl, scripts
+# and attackers ignore it. The real controls are the 127.0.0.1-only port binding
+# and the API key on POST /scan.
+DASHBOARD_ORIGINS = ["http://127.0.0.1:3000", "http://localhost:3000"]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=DASHBOARD_ORIGINS,   # exact matches, no "*"
+    allow_methods=["GET"],             # so a browser page can't trigger POST /scan
+    allow_headers=[],                  # nothing beyond the basic safe headers (no X-API-Key)
+    allow_credentials=False,           # no cookies
 )
 
 # The allowed status values, as a type. FastAPI rejects anything else with 422.

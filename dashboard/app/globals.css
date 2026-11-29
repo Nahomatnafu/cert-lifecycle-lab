@@ -1,0 +1,85 @@
+/* Plain CSS, no UI framework. Colours are variables so dark mode only swaps values. */
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --text: #1b1f24;
+  --muted: #5d6673;
+  --border: #d9dde3;
+  --ok: #1f7a3d;
+  --warning: #9a6200;
+  --critical: #b3261e;
+  --expired: #4a4f57;
+  --alarm-bg: #fdf0ee;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111418;
+    --panel: #1a1e24;
+    --text: #e6e9ed;
+    --muted: #9aa3ae;
+    --border: #2e353e;
+    --ok: #5cc98a;
+    --warning: #e6ad4c;
+    --critical: #ff8a80;
+    --expired: #a9b0b9;
+    --alarm-bg: #2a1a1a;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { margin: 0; font-size: 22px; }
+h2 { margin: 0 0 12px; font-size: 16px; }
+code { font-family: ui-monospace, "Cascadia Code", Menlo, monospace; font-size: 12px; }
+.muted { color: var(--muted); font-weight: normal; }
+.error { padding: 10px 12px; border: 1px solid var(--critical); color: var(--critical); border-radius: 6px; }
+
+/* Status cards: also act as a quick status filter */
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 20px 0; }
+.card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 14px 16px; border: 1px solid var(--border); border-left: 5px solid; border-radius: 8px;
+  background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.card.selected { outline: 2px solid currentColor; outline-offset: -2px; }
+.card .count { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.card .label { text-transform: uppercase; letter-spacing: .05em; font-size: 12px; color: var(--muted); }
+.card.ok { border-left-color: var(--ok); }
+.card.warning { border-left-color: var(--warning); }
+.card.critical { border-left-color: var(--critical); }
+.card.expired { border-left-color: var(--expired); }
+
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 20px; }
+.panel.alarm { background: var(--alarm-bg); border-color: var(--critical); }
+
+/* Tables scroll sideways on a phone instead of breaking the page */
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+td.nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid currentColor; }
+.pill.ok { color: var(--ok); }
+.pill.warning { color: var(--warning); }
+.pill.critical { color: var(--critical); }
+.pill.expired { color: var(--expired); }
+
+.tag { margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; border: 1px solid var(--border); color: var(--muted); }
+.tag.real { border-color: var(--ok); color: var(--ok); }
+
+.filters { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 12px; }
+select, .pager button {
+  font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--panel); color: var(--text);
+}
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.pager button:disabled { opacity: .45; cursor: not-allowed; }
