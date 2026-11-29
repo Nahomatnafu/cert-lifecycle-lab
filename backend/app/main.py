@@ -84,6 +84,21 @@ class Summary(BaseModel):
     by_team: list[TeamStatusCount]
 
 
+class DriftItem(BaseModel):
+    endpoint_id: int
+    hostname: str
+    port: int
+    team: str
+    issued_cert_id: int       # what we last issued for this endpoint...
+    issued_serial: str
+    issued_at: datetime
+    served_cert_id: int       # ...vs. what the latest successful scan saw
+    served_serial: str
+    observed_at: datetime
+    served_not_after: datetime
+    is_synthetic: bool
+
+
 class ScanResult(BaseModel):
     host: str
     port: int
@@ -197,6 +212,15 @@ def summary(conn: psycopg.Connection = Depends(get_conn), now: datetime = Depend
         by_status[row["status"]] = row["count"]
     by_team = conn.execute(QUERIES["summary_by_team"], {"now": now}).fetchall()
     return {"generated_at": now, "by_status": by_status, "by_team": by_team}
+
+
+@app.get("/endpoints/drift", response_model=list[DriftItem])
+def endpoint_drift(conn: psycopg.Connection = Depends(get_conn)):
+    """Endpoints serving a different cert than the one last issued for them.
+
+    Empty list = every endpoint serves what we issued (as of its latest scan).
+    """
+    return conn.execute(QUERIES["endpoint_drift"]).fetchall()
 
 
 @app.post("/scan", response_model=list[ScanResult], dependencies=[Depends(require_api_key)])

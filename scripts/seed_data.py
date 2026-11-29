@@ -38,7 +38,7 @@ def connect():
     """Open a database connection using the settings in .env."""
     load_dotenv()
     return psycopg.connect(
-        host="127.0.0.1",
+        host=os.environ.get("DB_HOST", "127.0.0.1"),   # Step 6: "db" when run inside Docker
         port=5432,
         dbname=os.environ["POSTGRES_DB"],
         user=os.environ["POSTGRES_USER"],

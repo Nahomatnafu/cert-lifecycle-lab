@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # Issue or renew web.lab.local's certificate over ACME (http-01), deploy it to
-# nginx, prove nginx serves it, scan it, and record it in the inventory.
+# nginx with Ansible, prove nginx serves it, scan it, and record it.
 #
 # Usage (from anywhere in the repo):
-#   scripts/acme_cert.sh issue     # first ACME certificate  -> event 'issued'
-#   scripts/acme_cert.sh renew     # every later one          -> event 'renewed'
+#   scripts/acme_cert.sh issue        # first ACME cert:  get -> deploy -> scan -> record 'issued'
+#   scripts/acme_cert.sh renew        # every later one:  get -> deploy -> scan -> record 'renewed'
+#   scripts/acme_cert.sh issue-only   # get -> record 'renewed' -> scan, but DON'T deploy (drift demo)
+#   scripts/acme_cert.sh deploy       # deploy what issue-only staged -> scan -> record 'deployed'
 #
 # ACME has no separate "renew" call: renewing = ordering a brand-new cert (with
-# a brand-new key) before the old one runs out. The only difference between the
-# two modes here is the event name we log.
+# a brand-new key) before the old one runs out.
+#
+# If the ACME order fails, the script records 'renew_failed' against the cert
+# that is still being served, deploys nothing, and exits with status 1.
 #
 # Prints PUBLIC certificate details only. The private key is never printed.
 
@@ -17,45 +21,68 @@ cd "$(dirname "$0")/.."                  # run from the repo root so relative pa
 
 MODE="${1:-}"
 case "$MODE" in
-  issue) EVENT=issued ;;
-  renew) EVENT=renewed ;;
-  *) echo "usage: $0 issue|renew" >&2; exit 2 ;;
+  issue)      EVENT=issued;  DO_ISSUE=1; DO_DEPLOY=1 ;;
+  renew)      EVENT=renewed; DO_ISSUE=1; DO_DEPLOY=1 ;;
+  issue-only) EVENT=renewed; DO_ISSUE=1; DO_DEPLOY=0 ;;
+  deploy)     EVENT=;        DO_ISSUE=0; DO_DEPLOY=1 ;;
+  *) echo "usage: $0 issue|renew|issue-only|deploy" >&2; exit 2 ;;
 esac
 
 ROOT=pki/root_ca.crt
-LIVE_CRT=pki/web.crt                     # what nginx serves (bind-mounted into the container)
-LIVE_KEY=pki/web.key
-NEW_CRT=pki/acme-out/web.crt             # staging: the ACME client writes here first
+LIVE_CRT=pki/live/web.crt                # what nginx serves (./pki/live is mounted as a folder)
+NEW_CRT=pki/acme-out/web.crt             # staging: the ACME client writes here, Ansible deploys from here
 NEW_KEY=pki/acme-out/web.key
+WEB_PORT="${WEB_PORT:-8443}"             # host port nginx's 443 is published on
 
 step() { echo; echo "== $*"; }
 show_cert() {   # public fields only
   openssl x509 -in "$1" -noout -subject -issuer -serial -startdate -enddate
 }
+# Run record_issuance inside the scanner container with ONE public cert mounted read-only.
+record() {
+  local cert="$1"; shift
+  docker compose run --rm -T -v "$PWD/$cert:/certs/web.crt:ro" scanner \
+    python -m app.record_issuance --cert /certs/web.crt --method acme "$@"
+}
 
 # ---------------------------------------------------------------------------
-step "0. Prepare: empty staging folder, archive the current PUBLIC cert"
-# Folders must exist BEFORE Docker mounts them, or Docker creates them owned by root.
-mkdir -p pki/acme-out pki/archive acme-webroot
-chmod 700 pki/acme-out
-rm -f "$NEW_CRT" "$NEW_KEY"              # never deploy a leftover from an earlier run
-OLD_SERIAL=$(openssl x509 -in "$LIVE_CRT" -noout -serial | cut -d= -f2)
-cp "$LIVE_CRT" "pki/archive/web-$OLD_SERIAL.crt"   # public cert only, for before/after comparison
-echo "current serial: $OLD_SERIAL (archived to pki/archive/web-$OLD_SERIAL.crt)"
+if [ "$DO_ISSUE" = 1 ]; then
+  step "0. Prepare: empty staging folder, archive the current PUBLIC cert"
+  # Folders must exist BEFORE Docker mounts them, or Docker creates them owned by root.
+  mkdir -p pki/acme-out pki/archive pki/live acme-webroot
+  chmod 700 pki/acme-out pki/live
+  rm -f "$NEW_CRT" "$NEW_KEY"            # never deploy a leftover from an earlier run
+  OLD_SERIAL=$(openssl x509 -in "$LIVE_CRT" -noout -serial | cut -d= -f2)
+  cp "$LIVE_CRT" "pki/archive/web-$OLD_SERIAL.crt"   # public cert only, for before/after comparison
+  echo "current serial: $OLD_SERIAL (archived to pki/archive/web-$OLD_SERIAL.crt)"
+
+  step "1. Get a certificate over ACME (http-01 via nginx's webroot)"
+  # The acme service (docker-compose.yml) runs step-cli, which:
+  #   - creates an ACME account and an order for web.lab.local at https://ca:9000
+  #   - writes the challenge token into ./acme-webroot
+  #   - step-ca fetches http://web.lab.local/.well-known/acme-challenge/<token>
+  #     from nginx over the Docker network: proof we control web.lab.local
+  #   - generates a NEW key pair, sends a CSR (public key only), gets the cert
+  # It trusts only our root (--root), so it can't be tricked by a fake CA.
+  # `if !` catches the failure ourselves instead of letting set -e exit silently.
+  # (grep -v exits 1 if it filters out every line; `|| true` stops that from
+  #  looking like an ACME failure. pipefail still reports docker's own failure.)
+  if ! docker compose run --rm -T acme 2>&1 | tee pki/acme-out/acme.log | { grep -v '^ Container' || true; }; then
+    REASON=$(grep -v '^ Container' pki/acme-out/acme.log | grep -v '^\s*$' | tail -n 1 | cut -c1-200)
+    echo
+    echo "ACME FAILED: $REASON" >&2
+    rm -f "$NEW_CRT" "$NEW_KEY"          # nothing half-finished may be deployed later
+    step "Record renew_failed (the OLD cert keeps serving; nothing was deployed)"
+    record "$LIVE_CRT" --event renew_failed --details "ACME order failed: $REASON"
+    exit 1
+  fi
+else
+  OLD_SERIAL=$(openssl x509 -in "$LIVE_CRT" -noout -serial | cut -d= -f2)
+  [ -f "$NEW_CRT" ] && [ -f "$NEW_KEY" ] || { echo "nothing staged in pki/acme-out; run issue-only first" >&2; exit 1; }
+fi
 
 # ---------------------------------------------------------------------------
-step "1. Get a certificate over ACME (http-01 via nginx's webroot)"
-# The acme service (docker-compose.yml) runs step-cli, which:
-#   - creates an ACME account and an order for web.lab.local at https://ca:9000
-#   - writes the challenge token into ./acme-webroot
-#   - step-ca fetches http://web.lab.local/.well-known/acme-challenge/<token>
-#     from nginx over the Docker network: proof we control web.lab.local
-#   - generates a NEW key pair, sends a CSR (public key only), gets the cert
-# It trusts only our root (--root), so it can't be tricked by a fake CA.
-docker compose run --rm -T acme
-
-# ---------------------------------------------------------------------------
-step "2. Inspect the new certificate (public info only) and sanity-check it"
+step "2. Inspect the staged certificate (public info only) and sanity-check it"
 show_cert "$NEW_CRT"
 NEW_SERIAL=$(openssl x509 -in "$NEW_CRT" -noout -serial | cut -d= -f2)
 # Chain check: leaf -> intermediate (in the same file) -> our root.
@@ -67,23 +94,23 @@ KEY_PUB=$(openssl pkey -in "$NEW_KEY" -pubout | sha256sum)
 echo "key matches certificate"
 
 # ---------------------------------------------------------------------------
-step "3. Deploy: copy into place, then reload nginx"
-# cp writes INTO the existing files (same inode). nginx's container mounts
-# these single files; if we replaced them with new files (mv / rename), the
-# container would keep seeing the OLD files and keep serving the old cert.
-cp "$NEW_KEY" "$LIVE_KEY"
-cp "$NEW_CRT" "$LIVE_CRT"
-chmod 600 "$LIVE_KEY"
-rm -f "$NEW_KEY"                         # don't leave a second copy of the key lying around
-docker compose exec -T web nginx -t      # check the config + files load BEFORE reloading
-# reload, not restart: nginx starts new workers with the new cert while old
-# workers finish their open connections. No dropped requests, no downtime.
-# If the new files were broken, the old workers keep running.
-docker compose exec -T web nginx -s reload
-sleep 1                                  # give the new workers a moment
+if [ "$DO_DEPLOY" = 0 ]; then
+  step "3. (issue-only) Record the issuance WITHOUT deploying, then scan"
+  record "$NEW_CRT" --event "$EVENT"
+  docker compose run --rm -T scanner
+  step "Issued $NEW_SERIAL but nginx still serves $OLD_SERIAL: this is drift."
+  echo "See it:  curl -s http://127.0.0.1:8000/endpoints/drift"
+  echo "Fix it:  scripts/acme_cert.sh deploy"
+  exit 0
+fi
+
+step "3. Deploy with Ansible (copies into pki/live, reloads nginx only if something changed)"
+ANSIBLE_CONFIG=ansible/ansible.cfg ansible-playbook -i ansible/inventory.ini ansible/deploy_cert.yml
+sleep 1                                  # give the new nginx workers a moment
 
 # Did it work? Ask nginx what it serves NOW (verified against our root).
-SERVED_SERIAL=$(openssl s_client -connect 127.0.0.1:8443 -servername web.lab.local \
+# "Ansible said changed" is not proof; what's on the wire is.
+SERVED_SERIAL=$(openssl s_client -connect "127.0.0.1:$WEB_PORT" -servername web.lab.local \
   -CAfile "$ROOT" -verify_return_error </dev/null 2>/dev/null \
   | openssl x509 -noout -serial | cut -d= -f2)
 echo "served serial: $SERVED_SERIAL"
@@ -97,9 +124,11 @@ step "4. Scan: the scanner records what web.lab.local:443 actually serves"
 docker compose run --rm -T scanner
 
 # ---------------------------------------------------------------------------
-step "5. Record the issuance in the inventory (issuances + lifecycle_events)"
-# Reads the PUBLIC cert only (mounted read-only); writes issuance, '$EVENT' and 'deployed'.
-docker compose run --rm -T -v "$PWD/$LIVE_CRT:/certs/web.crt:ro" scanner \
-  python -m app.record_issuance --cert /certs/web.crt --method acme --event "$EVENT" --deployed
+step "5. Record in the inventory (issuances + lifecycle_events)"
+if [ "$MODE" = deploy ]; then
+  record "$NEW_CRT" --deployed-only        # the issuance was recorded by issue-only
+else
+  record "$NEW_CRT" --event "$EVENT" --deployed
+fi
 
 step "Done: $OLD_SERIAL -> $NEW_SERIAL"

@@ -1,0 +1,73 @@
+# Deploy the newest ACME certificate for web.lab.local to nginx.
+#
+#   ansible-playbook -i ansible/inventory.ini ansible/deploy_cert.yml
+#   (scripts/acme_cert.sh runs this for its deploy step)
+#
+# Idempotent: Ansible compares checksums. If neither file changed, both copy
+# tasks report "ok", the handlers never run, and nginx is NOT reloaded.
+# If either file changed, the tasks report "changed" and notify the handlers,
+# which check the config (nginx -t) and only then reload.
+#
+# Source: pki/acme-out/ (where the ACME client writes). Destination: pki/live/,
+# which nginx mounts as a FOLDER. The copy module writes a temp file and
+# renames it (atomic: nginx never sees a half-written file). A rename creates
+# a new inode, which is exactly why web uses a folder mount (see decisions.md).
+
+- name: Deploy web.lab.local certificate
+  hosts: web
+  gather_facts: false          # we don't need facts about the machine; faster
+  vars:
+    repo_dir: "{{ playbook_dir }}/.."
+    src_dir: "{{ repo_dir }}/pki/acme-out"
+    live_dir: "{{ repo_dir }}/pki/live"
+
+  tasks:
+    - name: Make sure the staged certificate and key exist
+      ansible.builtin.stat:
+        path: "{{ src_dir }}/{{ item }}"
+      loop: [web.crt, web.key]
+      register: staged
+      failed_when: not staged.stat.exists
+
+    - name: Live folder exists, only my user can open it
+      ansible.builtin.file:
+        path: "{{ live_dir }}"
+        state: directory
+        mode: "0700"
+
+    # If the play fails between these two copies, Ansible does NOT run the
+    # notified handlers, so nginx is not reloaded and keeps serving the old
+    # cert + key it already has in memory. Rerunning the playbook finishes the job.
+    - name: Install private key (mode 0600, never shown)
+      ansible.builtin.copy:
+        src: "{{ src_dir }}/web.key"
+        dest: "{{ live_dir }}/web.key"
+        mode: "0600"
+      no_log: true             # hide this task's details (file contents, diffs) from all output
+      notify: check and reload nginx
+
+    - name: Install certificate (leaf + intermediate, public)
+      ansible.builtin.copy:
+        src: "{{ src_dir }}/web.crt"
+        dest: "{{ live_dir }}/web.crt"
+        mode: "0644"
+      notify: check and reload nginx
+
+  handlers:
+    # Handlers run once at the end of the play, only if a task notified them,
+    # and in the order written here. Both listen to the same topic.
+    - name: Test nginx config and certificate files
+      ansible.builtin.command: docker compose exec -T web nginx -t
+      args:
+        chdir: "{{ repo_dir }}"
+      listen: check and reload nginx
+      changed_when: false      # a test changes nothing
+
+    # Only reached if nginx -t succeeded (a failed handler stops the play).
+    # reload, not restart: new workers get the new cert, old ones finish
+    # their connections; zero downtime.
+    - name: Reload nginx
+      ansible.builtin.command: docker compose exec -T web nginx -s reload
+      args:
+        chdir: "{{ repo_dir }}"
+      listen: check and reload nginx

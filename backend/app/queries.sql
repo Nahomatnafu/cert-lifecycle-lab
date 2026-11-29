@@ -141,3 +141,39 @@ ORDER BY 1, 2;
 -- Used only by tests: run cert_status() on given values so the test can
 -- compare it with app/status.py.
 SELECT cert_status(%(not_before)s, %(not_after)s, %(now)s) AS status;
+
+
+-- name: endpoint_drift
+-- Step 6: DRIFT = an endpoint serves a different cert than the one we last issued
+-- for it (e.g. renewed but never deployed, or deployed but nginx not reloaded).
+--   latest_issued: newest issuance per endpoint   (what the CA gave us)
+--   latest_served: newest SUCCESSFUL scan per endpoint (what the server presents;
+--                  failed scans have no cert, so they can't tell us anything)
+-- DISTINCT ON (endpoint_id) keeps the first row per endpoint after ORDER BY,
+-- i.e. the newest one. IS DISTINCT FROM is "!=" that also treats NULL safely.
+-- Only flag it if the scan happened AFTER the issuance: right after a renewal,
+-- the last scan is older and naturally still shows the previous cert. That's
+-- "not scanned yet", not drift.
+WITH latest_issued AS (
+    SELECT DISTINCT ON (endpoint_id) endpoint_id, certificate_id, issued_at
+    FROM issuances
+    ORDER BY endpoint_id, issued_at DESC, id DESC
+), latest_served AS (
+    SELECT DISTINCT ON (endpoint_id) endpoint_id, certificate_id, observed_at
+    FROM observations
+    WHERE scan_ok AND certificate_id IS NOT NULL
+    ORDER BY endpoint_id, observed_at DESC, id DESC
+)
+SELECT e.id AS endpoint_id, e.hostname, e.port, s.team,
+       li.certificate_id AS issued_cert_id, ic.serial_number AS issued_serial, li.issued_at,
+       ls.certificate_id AS served_cert_id, sc.serial_number AS served_serial, ls.observed_at,
+       sc.not_after AS served_not_after, ic.is_synthetic
+FROM latest_issued li
+JOIN latest_served ls ON ls.endpoint_id = li.endpoint_id
+JOIN endpoints e      ON e.id  = li.endpoint_id
+JOIN services  s      ON s.id  = e.service_id
+JOIN certificates ic  ON ic.id = li.certificate_id
+JOIN certificates sc  ON sc.id = ls.certificate_id
+WHERE ls.certificate_id IS DISTINCT FROM li.certificate_id
+  AND ls.observed_at > li.issued_at
+ORDER BY e.hostname, e.port;

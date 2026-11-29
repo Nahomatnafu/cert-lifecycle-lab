@@ -113,3 +113,19 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - [ ] Break it on purpose: stop nginx (`docker compose stop web`), run `scripts/acme_cert.sh renew`, and watch it fail at step 1 without touching `pki/web.crt`; then `docker compose start web`
 - [ ] Drift on purpose: renew, but skip the reload (comment it out), and watch the script refuse to log `deployed`
 - [ ] Read `docs/walkthrough-steps-4-5.md` and answer the 8 interview questions without looking
+
+
+## Nov 28–29: Step 6, Ansible deploy, drift detection, renew_failed, init_lab.sh
+
+### How this step was done
+- **Claude Code built Step 6 from my written spec** (folder mount, Ansible playbook, `acme_cert.sh` modes, `GET /endpoints/drift` + tests, `renew_failed` recording, `init_lab.sh`, `db/lab_endpoints.sql`) and ran the demos. I installed the tools myself (sudo / nvm) and approved the checkpoint. Full commands and output: `docs/step6-run-log.md`.
+- Findings worth remembering: the `npm` on my PATH was the Windows one; Ansible's `copy` changes the inode (proven: 51710 → 110823), and the folder mount is why nginx still served the new cert; step-ca reports a 404 on the token as "could not connect to validation target"; a second project in the same folder would share `./pki` and `.env`, so the rebuild ran in a clean copy.
+- The rebuild used `docker compose -p lab-test down -v` only on the throwaway project; the main stack was only `stop`ped.
+
+### What I need to verify by hand
+- [ ] Read `ansible/deploy_cert.yml` and explain notify / handlers / `no_log` / `changed_when`
+- [ ] Run the playbook twice and see `changed=0` the second time
+- [ ] `scripts/acme_cert.sh issue-only`, then `/endpoints/drift`, then `scripts/acme_cert.sh deploy`
+- [ ] Change the web mount back to single files on a scratch branch, renew, and watch nginx serve the OLD cert (then revert)
+- [ ] Break the webroot (`chmod 700 acme-webroot/.well-known`), renew, check the `renew_failed` event and exit code, restore with `chmod 755`
+- [ ] Read `scripts/init_lab.sh` and explain the bootstrap-cert chicken-and-egg
