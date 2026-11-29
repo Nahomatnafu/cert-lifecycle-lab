@@ -148,7 +148,11 @@ Checked by me in Chrome at http://127.0.0.1:3000 (Nov 29):
 - Status cards: PASS
 - Drift panel (6 `synthetic` rows, no `web.lab.local`): PASS
 - Team/status filters + Next/Previous paging: PASS
-- Network tab: showed **`0 / 85 requests`**. 85 requests were made, but a DevTools filter (the highlighted funnel) hid all of them. To check: clear the filter, choose **Fetch/XHR**, reload. Expect only `GET`s to `127.0.0.1:8000`, no `X-API-Key`. (Still to re-check.)
+- Network tab: PASS. At first it showed **`0 / 85 requests`**: 85 requests were made but a DevTools filter (the highlighted funnel, with its settings row collapsed) hid all of them. After opening the filter row, clearing it and choosing **Fetch/XHR**:
+  - the dashboard's requests (Initiator **`api.ts:61`**): `summary`, `drift`, `certificates?limit=20&offset=0`, all `200`
+  - each appears **twice**: in development, React Strict Mode deliberately runs page-load effects twice to catch bugs (not in a production build)
+  - 3 other rows (`c`, `c`, `rls`, initiator `(index):1` / `VM865`) are **not ours**: not from `api.ts`, never reached the API or the Next.js server (checked both logs); most likely a browser extension
+- Methods confirmed from the server side, `docker compose logs --since 30m api`: every dashboard request was `GET` (`/analytics/summary`, `/endpoints/drift`, `/certificates?...` including my filter/paging clicks like `team=inventory&status=expired&limit=20&offset=40`). No POST at all; the single `OPTIONS /scan` was the earlier curl preflight test. `api.ts` sends no `X-API-Key` (and grep found no key in `dashboard/`).
 
 Finding: the console showed 2 errors about `<body cz-shortcut-listen="true">`. That attribute is added by the **ColorZilla** browser extension before React loads, so React reports a "hydration mismatch" (the HTML in the page isn't what React rendered). Not a bug in our code. Fix: `suppressHydrationWarning` on `<body>` in `app/layout.tsx`. It ignores attribute differences on that ONE element only; mismatches anywhere else are still reported. `tsc --noEmit` clean afterwards.
 
@@ -158,7 +162,7 @@ Finding: the console showed 2 errors about `<body cz-shortcut-listen="true">`. T
 |---|---|---|
 | 7.1 Node ≥ 20 in WSL | PASS | v22.23.5 from `~/.nvm` |
 | 7.2 status cards, filtered + paginated table, drift panel | PASS | build + TypeScript clean; checked in the browser (§7) |
-| 7.2 read-only: GET only, no API key in the browser | PASS (code); Network-tab re-check pending | `api.ts` only calls `fetch(..., {method: "GET"})`; no key in `dashboard/` |
+| 7.2 read-only: GET only, no API key in the browser | PASS | Network tab (initiator `api.ts:61`, all 200) + API access log: only GETs; no key in `dashboard/` |
 | 7.3 dashboard → FastAPI only, never the DB | PASS | only `NEXT_PUBLIC_API_URL` (default `http://127.0.0.1:8000`); no DB driver in `package.json` |
 | 7.3 CORS: two origins, GET only | PASS | live headers above; 6 CORS tests; 55 passed |
 | 7.4 runs on 127.0.0.1:3000; node_modules/.next ignored | PASS | `ss` shows `127.0.0.1:3000`; `dashboard/.gitignore` |
