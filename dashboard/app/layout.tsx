@@ -11,7 +11,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      {/* suppressHydrationWarning: browser extensions (e.g. ColorZilla adds
+          cz-shortcut-listen="true") change <body> before React loads, which
+          React reports as a mismatch. This ignores attribute differences on
+          <body> ONLY; mismatches anywhere else are still reported. */}
+      <body suppressHydrationWarning>{children}</body>
     </html>
   );
 }

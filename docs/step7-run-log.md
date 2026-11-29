@@ -144,15 +144,21 @@ Only a browser enforces CORS. What actually protects the API: ports bound to `12
 
 ## 7. Visual check in the browser
 
-**PENDING: not yet confirmed by me in a browser.** Claude Code can't see a browser, so this part is unverified. To check: open http://127.0.0.1:3000 → four status cards; drift panel with 6 `synthetic` rows (no `web.lab.local`); team/status filters change the table; Next/Previous page through it; F12 → Network shows only GETs to `127.0.0.1:8000` with no `X-API-Key`.
+Checked by me in Chrome at http://127.0.0.1:3000 (Nov 29):
+- Status cards: PASS
+- Drift panel (6 `synthetic` rows, no `web.lab.local`): PASS
+- Team/status filters + Next/Previous paging: PASS
+- Network tab: showed **`0 / 85 requests`**. 85 requests were made, but a DevTools filter (the highlighted funnel) hid all of them. To check: clear the filter, choose **Fetch/XHR**, reload. Expect only `GET`s to `127.0.0.1:8000`, no `X-API-Key`. (Still to re-check.)
+
+Finding: the console showed 2 errors about `<body cz-shortcut-listen="true">`. That attribute is added by the **ColorZilla** browser extension before React loads, so React reports a "hydration mismatch" (the HTML in the page isn't what React rendered). Not a bug in our code. Fix: `suppressHydrationWarning` on `<body>` in `app/layout.tsx`. It ignores attribute differences on that ONE element only; mismatches anywhere else are still reported. `tsc --noEmit` clean afterwards.
 
 ## 8. Checklist
 
 | Done-when | Result | Evidence |
 |---|---|---|
 | 7.1 Node ≥ 20 in WSL | PASS | v22.23.5 from `~/.nvm` |
-| 7.2 status cards, filtered + paginated table, drift panel | PASS (code + build); visual PENDING | `npm run build` exit 0, TypeScript clean; browser check §7 not yet done |
-| 7.2 read-only: GET only, no API key in the browser | PASS | `api.ts` only calls `fetch(..., {method: "GET"})`; no key in `dashboard/` |
+| 7.2 status cards, filtered + paginated table, drift panel | PASS | build + TypeScript clean; checked in the browser (§7) |
+| 7.2 read-only: GET only, no API key in the browser | PASS (code); Network-tab re-check pending | `api.ts` only calls `fetch(..., {method: "GET"})`; no key in `dashboard/` |
 | 7.3 dashboard → FastAPI only, never the DB | PASS | only `NEXT_PUBLIC_API_URL` (default `http://127.0.0.1:8000`); no DB driver in `package.json` |
 | 7.3 CORS: two origins, GET only | PASS | live headers above; 6 CORS tests; 55 passed |
 | 7.4 runs on 127.0.0.1:3000; node_modules/.next ignored | PASS | `ss` shows `127.0.0.1:3000`; `dashboard/.gitignore` |
