@@ -158,3 +158,19 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - [ ] `git status --ignored hsm-lab/`: tokens/ and .pins are ignored
 - [ ] `ls -l hsm-lab/.pins` → mode 600; never `cat` it
 - [ ] Change `try_export.py`'s expectation for key 01 to "ALLOWED" and watch the script exit 1 (then revert)
+
+
+## Nov 29: Dashboard visual polish (branch `dashboard-polish`, not merged)
+
+### How this step was done
+- **Claude Code polished the dashboard from my written brief**, with a 30-minute timebox. It only changed `dashboard/app/` (`page.tsx`, `globals.css`, `layout.tsx` title, plus one optional `served_not_after` field on the drift type in `api.ts`). No API, DB, CORS, scripts or config changes. It still only uses the existing GET endpoints.
+- What changed: a header with the lab name, a one-line description and a "Synthetic data" label. The status cards now show symbol, text and colour together (Healthy/Warning/Critical/Expired), with percentages and the rule behind each one. The drift panel shows a count badge and the old cert's expiry. In the table: status badges, a "Days left" column, dates like "12 Jan 2026" (exact UTC time on hover), the existing filters plus "Clear filters", and sorting by expiry in both directions. There are now loading skeletons, an empty state, an "API not reachable" banner with Try again, and layouts for 900px and 560px widths.
+- Sorting: the API has no sort parameter and always returns soonest expiry first. "Latest first" reads that same list from the far end with the existing `limit`/`offset` and reverses it, so it is correct across all pages and not just the 20 rows on screen. Cost: one extra small GET (`limit=1`) per page change in that mode.
+- Checks: `npm run build` passed and `tsc --noEmit` is clean. The dashboard has **no lint script or ESLint** (Next 16 dropped `next lint`), so no lint was run. Full pytest: 55 passed. No headless browser was available, so the page has not been checked in a browser yet.
+
+### What I need to verify by hand
+- [ ] `npm run dev`, then open http://localhost:3000 and check the cards, drift, table, sort toggle and filters
+- [ ] Click "Expires ▼": page 1 should show the certs expiring furthest out (Feb 2027)
+- [ ] Narrow the window below about 900px and about 560px: the cards reflow and the table scrolls sideways
+- [ ] `docker compose stop api` and reload: the "API not reachable" banner appears. Then `docker compose start api` and click Try again
+- [ ] Network tab: still only GET requests

@@ -50,6 +50,7 @@ export interface DriftItem {
   served_cert_id: number;
   served_serial: string;
   observed_at: string;
+  served_not_after?: string | null;   // expiry of the (old) cert still being served
   is_synthetic: boolean;
 }
 

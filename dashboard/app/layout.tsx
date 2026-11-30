@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Cert Lab Dashboard",
+  title: "Cert Lifecycle Lab",
   description: "Read-only view of the certificate inventory",
 };
 
