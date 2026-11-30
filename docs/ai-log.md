@@ -156,7 +156,7 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - `git status --ignored` with the real files: `tokens/`, `.pins`, `softhsm2.conf` and `out/` ignored. Output is in `docs/step8-run-log.md`.
 
 
-## Nov 29: Dashboard visual polish (branch `dashboard-polish`, not merged)
+## Nov 29: Dashboard visual polish (merged into main Nov 29)
 
 ### How this step was done
 - **Claude Code polished the dashboard from my written brief**, with a 30-minute timebox. It only changed `dashboard/app/` (`page.tsx`, `globals.css`, `layout.tsx` title, plus one optional `served_not_after` field on the drift type in `api.ts`). No API, DB, CORS, scripts or config changes. It still only uses the existing GET endpoints.
