@@ -22,3 +22,6 @@ node_modules/
 # ACME http-01 challenge files (temporary tokens); keep the folder itself
 acme-webroot/*
 !acme-webroot/.gitkeep
+
+# Private notes (verify-by-hand checklists): not for the public repo
+notes/

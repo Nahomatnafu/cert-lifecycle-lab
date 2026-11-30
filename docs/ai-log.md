@@ -88,13 +88,12 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - **Claude Code wrote the Step 4 code** (`queries.sql`, `queries.py`, `status.py`, `main.py`, the `cert_status()` SQL function, the `scan_all()` refactor, the `api` Compose service and all tests) **from my written spec.** I reviewed the diff and approved each state-changing command and the checkpoint commit.
 - `API_KEY` was generated with `secrets.token_urlsafe(32)` and appended straight into `.env`; its value was never displayed. Its presence was checked with `grep -c`.
 
-### What I need to verify by hand
-- [ ] Read `status.py` and `cert_status()` side by side and confirm they're the same rule
-- [ ] Break one on purpose (e.g. change 33 to 30 in SQL only), run pytest, and watch `test_status_sql.py` fail
-- [ ] `curl` each endpoint and match one row against `psql`
-- [ ] POST /scan with no key, a wrong key and the real key (read from `.env` inside the command)
-- [ ] Open `/docs` and check that the 422 rules (limit ≤ 100, valid status, days 1–365) appear
-- [ ] Confirm `docker compose ps` shows `127.0.0.1:8000`, not `0.0.0.0`
+### How it was checked
+- pytest: 43 passed (one Starlette/httpx deprecation warning), recorded in `docs/step5-run-log.md`.
+- SQL-vs-Python status parity: the same 11 boundary cases pass in both `test_status.py` (Python `classify()`) and `test_status_sql.py` (the `cert_status()` SQL function).
+- SQL injection: a test that puts an injection string into a filter returns 0 rows (the queries are parameterized).
+- POST /scan: curl with no key, a wrong key and the real key returned 401 / 401 / 200. A test shows the API refuses with 503 when `API_KEY` is empty. Bad `limit`, `status` and `days` values return 422.
+- `docker compose ps`: `api` healthy on `127.0.0.1:8000`.
 
 
 ## Nov 27: Step 5, ACME issuance + renewal (http-01)
@@ -106,13 +105,12 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - The Step 2 cert was left in place until it actually expired, so the outage (`certificate has expired`, observation #188) is real, not simulated.
 - Cert #923 was backfilled with an `issuances` row (`manual`) so the endpoint's issue history is complete.
 
-### What I need to verify by hand
-- [ ] `openssl x509 -in pki/web.crt -noout -serial -enddate` matches the latest `issuances` row and the latest observation (no drift)
-- [ ] `stat -c '%a' pki/web.key` → `600`; `git status` shows nothing under `pki/` or `acme-webroot/`
-- [ ] Inode trick: `ls -i pki/web.crt` before and after a renewal shows the same number
-- [ ] Break it on purpose: stop nginx (`docker compose stop web`), run `scripts/acme_cert.sh renew`, and watch it fail at step 1 without touching `pki/web.crt`; then `docker compose start web`
-- [ ] Drift on purpose: renew, but skip the reload (comment it out), and watch the script refuse to log `deployed`
-- [ ] Read `docs/walkthrough-steps-4-5.md` and answer the 8 interview questions without looking
+### How it was checked
+- Real expiry captured: observation #188 recorded `certificate has expired`, `curl --cacert` failed with `(60) certificate has expired`, and the API reported cert #923 as `expired`.
+- First ACME cert (#929) and renewal (#929 → #931): observations #189 and #190 show the two serials, both `verify: ok`. `GET /certificates/931` shows `renewed` and `deployed` events.
+- POST /scan with the key: HTTP 200, served serial `1ea326c6…`, `verify: ok`.
+- `stat`: the key's mode is 600. step-cli printed only the key's file path.
+- pytest: 43 passed. TLS test #4 (`localhost` SAN) now fails by design and `tls-tests.md` was updated. Output is in `docs/step5-run-log.md`.
 
 
 ## Nov 28–29: Step 6, Ansible deploy, drift detection, renew_failed, init_lab.sh
@@ -122,13 +120,13 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - Findings worth remembering: the `npm` on my PATH was the Windows one; Ansible's `copy` changes the inode (proven: 51710 → 110823), and the folder mount is why nginx still served the new cert; step-ca reports a 404 on the token as "could not connect to validation target"; a second project in the same folder would share `./pki` and `.env`, so the rebuild ran in a clean copy.
 - The rebuild used `docker compose -p lab-test down -v` only on the throwaway project; the main stack was only `stop`ped.
 
-### What I need to verify by hand
-- [ ] Read `ansible/deploy_cert.yml` and explain notify / handlers / `no_log` / `changed_when`
-- [ ] Run the playbook twice and see `changed=0` the second time
-- [ ] `scripts/acme_cert.sh issue-only`, then `/endpoints/drift`, then `scripts/acme_cert.sh deploy`
-- [ ] Change the web mount back to single files on a scratch branch, renew, and watch nginx serve the OLD cert (then revert)
-- [ ] Break the webroot (`chmod 700 acme-webroot/.well-known`), renew, check the `renew_failed` event and exit code, restore with `chmod 755`
-- [ ] Read `scripts/init_lab.sh` and explain the bootstrap-cert chicken-and-egg
+### How it was checked
+- Ansible: the first deploy reported `changed=3` and ran both handlers. The rerun reported `changed=0` and ran no handlers.
+- Inode: 51710 → 110823 after Ansible's `copy`, and nginx served the new serial (the folder mount works).
+- Drift demo: `issue-only` flagged `web.lab.local` (issued #948, served #946), and `deploy` cleared it, leaving 6 synthetic and 0 real drifting endpoints.
+- `renew_failed`: with the webroot broken, the script exited 1, event #939 was recorded and the served serial was unchanged.
+- Clean rebuild: `init_lab.sh` ran from nothing under `-p lab-test` with a fresh CA (different root fingerprint), 922 certs seeded, an ACME cert issued and `exit=0`. A rerun was idempotent. Only the `lab-test` project was torn down, and the main volumes were present before and after.
+- pytest: 49 passed (6 new drift tests). Output is in `docs/step6-run-log.md`.
 
 
 ## Nov 28–29: Step 7, read-only Next.js dashboard
@@ -137,12 +135,12 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - **Claude Code built Step 7 from my written spec** (`dashboard/` by hand: `package.json`, `tsconfig.json`, `app/layout.tsx`, `app/page.tsx`, `app/api.ts`, `app/globals.css`; CORS middleware + `backend/tests/test_cors.py`). I installed Node 22 myself via nvm and approved the checkpoint. Commands and output: `docs/step7-run-log.md`.
 - The session was interrupted during the first `npm install`, which left a half-installed `node_modules` (npm reported "invalid"/"extraneous" packages and a corrupted cached tarball). Fixed by deleting `node_modules/` + `package-lock.json` (both regenerated) and reinstalling.
 
-### What I need to verify by hand
-- [ ] Open http://127.0.0.1:3000: four status cards, filters change the table, Next/Previous page through it, drift panel lists the 6 synthetic endpoints
-- [ ] Browser dev tools → Network: only GET requests to 127.0.0.1:8000, no `X-API-Key` anywhere
-- [ ] `curl -H "Origin: http://evil.example" -D - http://127.0.0.1:8000/analytics/summary`: no `access-control-allow-origin`, data still returned (CORS is browser-only)
-- [ ] Stop the API (`docker compose stop api`) and reload the page: the error message appears; then `docker compose start api`
-- [ ] `git status` never shows `node_modules/` or `.next/`
+### How it was checked
+- `npm run build` and `tsc --noEmit` clean.
+- pytest: 55 passed (6 new CORS tests).
+- Live CORS headers (curl): both dashboard origins allowed, `evil.example` got no `Access-Control-*` headers, and a POST preflight to `/scan` returned 400. The same `evil.example` request from curl still got the data, because CORS is enforced only by browsers.
+- `ss`: the dev server listens on `127.0.0.1:3000` only.
+- Browser check in Chrome (cards, drift panel, filters and paging, Network tab), recorded in `docs/step7-run-log.md` §7. The API access log showed only GET requests, and no API key exists in `dashboard/`.
 
 
 ## Nov 29: Step 8, SoftHSM2 lab
@@ -152,12 +150,10 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - Ignores for `tokens/` and `.pins` were written and tested before any token or PIN existed, then re-checked with the real files before the commit (as I asked).
 - Honest record of what went wrong: `ECDSA-SHA256` isn't supported by SoftHSM 2.6.1; `--private` hid the public key; and the first "export refused" check was a false alarm. pkcs11-tool refuses private-key reads by itself and exits 0, so it never asked the token. Claude stopped after the second tool-level failure and asked me; we switched to python-pkcs11 with an extractable control key.
 
-### What I need to verify by hand
-- [ ] Run `hsm-lab/run.sh` and read step 5's table: why does the control key wrap but key 01 doesn't?
-- [ ] Explain the difference between CKA_SENSITIVE and CKA_EXTRACTABLE without notes
-- [ ] `git status --ignored hsm-lab/`: tokens/ and .pins are ignored
-- [ ] `ls -l hsm-lab/.pins` → mode 600; never `cat` it
-- [ ] Change `try_export.py`'s expectation for key 01 to "ALLOWED" and watch the script exit 1 (then revert)
+### How it was checked
+- From `run.sh` output: key 01 has `sensitive, always sensitive, never extractable, local`. Signing produced a 71-byte DER ECDSA signature, the public key verified it with openssl (`Verified OK`), and a tampered copy failed.
+- From `try_export.py`: reading key 01 → `CKR_ATTRIBUTE_SENSITIVE`, and wrapping it → `CKR_KEY_UNEXTRACTABLE`. The extractable control key wrapped successfully, so the test itself works.
+- `git status --ignored` with the real files: `tokens/`, `.pins`, `softhsm2.conf` and `out/` ignored. Output is in `docs/step8-run-log.md`.
 
 
 ## Nov 29: Dashboard visual polish (branch `dashboard-polish`, not merged)
@@ -168,9 +164,8 @@ How I used AI on this project, what I verified myself, and what I fixed.
 - Sorting: the API has no sort parameter and always returns soonest expiry first. "Latest first" reads that same list from the far end with the existing `limit`/`offset` and reverses it, so it is correct across all pages and not just the 20 rows on screen. Cost: one extra small GET (`limit=1`) per page change in that mode.
 - Checks: `npm run build` passed and `tsc --noEmit` is clean. The dashboard has **no lint script or ESLint** (Next 16 dropped `next lint`), so no lint was run. Full pytest: 55 passed. No headless browser was available, so the page has not been checked in a browser yet.
 
-### What I need to verify by hand
-- [ ] `npm run dev`, then open http://localhost:3000 and check the cards, drift, table, sort toggle and filters
-- [ ] Click "Expires ▼": page 1 should show the certs expiring furthest out (Feb 2027)
-- [ ] Narrow the window below about 900px and about 560px: the cards reflow and the table scrolls sideways
-- [ ] `docker compose stop api` and reload: the "API not reachable" banner appears. Then `docker compose start api` and click Try again
-- [ ] Network tab: still only GET requests
+### How it was checked
+- `npm run build` and `tsc --noEmit` clean. There is no lint script, so no lint was run.
+- pytest: 55 passed.
+- Reverse paging checked with curl against the live API: reading the last 20 rows and reversing them gives the latest expiries first, in descending order.
+- No headless browser was available, so this version has not been checked in a browser yet.
